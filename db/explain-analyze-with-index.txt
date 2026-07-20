@@ -1,0 +1,59 @@
+﻿EXPLAIN ANALYZE — 2026-07-17T11:22:30.752Z
+Database: postgresql://***@***.neon.tech/neondb
+
+Active indexes:
+  appointments_created_at_idx ON appointments
+  appointments_status_created_at_idx ON appointments
+  tire_hotel_requests_status_idx ON tire_hotel_requests
+
+================================================================================
+
+--- COUNT appointments WHERE status='pending' ---
+SQL: SELECT count(*) FROM appointments WHERE status = 'pending'
+
+Aggregate  (cost=4014.02..4014.03 rows=1 width=8) (actual time=78.206..78.207 rows=1.00 loops=1)
+  Buffers: shared hit=1 read=407
+  ->  Index Only Scan using appointments_status_created_at_idx on appointments  (cost=0.42..3752.32 rows=104680 width=0) (actual time=4.431..70.935 rows=104831.00 loops=1)
+        Index Cond: (status = 'pending'::text)
+        Heap Fetches: 0
+        Index Searches: 1
+        Buffers: shared hit=1 read=407
+Planning:
+  Buffers: shared hit=69 read=7 dirtied=2
+Planning Time: 7.877 ms
+Execution Time: 78.244 ms
+
+================================================================================
+
+--- SELECT appointments ORDER BY created_at DESC LIMIT 21 ---
+SQL: SELECT * FROM appointments ORDER BY created_at DESC LIMIT 21
+
+Limit  (cost=0.42..3.27 rows=21 width=267) (actual time=2.732..9.347 rows=21.00 loops=1)
+  Buffers: shared read=24 dirtied=21
+  ->  Index Scan Backward using appointments_created_at_idx on appointments  (cost=0.42..40748.01 rows=300000 width=267) (actual time=2.730..9.337 rows=21.00 loops=1)
+        Index Searches: 1
+        Buffers: shared read=24 dirtied=21
+Planning:
+  Buffers: shared hit=90 read=13 dirtied=5
+Planning Time: 9.864 ms
+Execution Time: 9.379 ms
+
+================================================================================
+
+--- COUNT tire_hotel_requests WHERE status='pending' ---
+SQL: SELECT count(*) FROM tire_hotel_requests WHERE status = 'pending'
+
+Aggregate  (cost=358.49..358.50 rows=1 width=8) (actual time=7.562..7.563 rows=1.00 loops=1)
+  Buffers: shared hit=1 read=16
+  ->  Index Only Scan using tire_hotel_requests_status_idx on tire_hotel_requests  (cost=0.29..320.71 rows=15110 width=0) (actual time=2.574..6.536 rows=14972.00 loops=1)
+        Index Cond: (status = 'pending'::text)
+        Heap Fetches: 0
+        Index Searches: 1
+        Buffers: shared hit=1 read=16
+Planning:
+  Buffers: shared hit=33 read=3 dirtied=1
+Planning Time: 4.344 ms
+Execution Time: 7.591 ms
+
+================================================================================
+

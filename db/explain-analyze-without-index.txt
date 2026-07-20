@@ -1,0 +1,68 @@
+﻿EXPLAIN ANALYZE — 2026-07-17T11:22:41.626Z
+Database: postgresql://***@***.neon.tech/neondb
+
+Active indexes:
+  (none)
+
+================================================================================
+
+--- COUNT appointments WHERE status='pending' ---
+SQL: SELECT count(*) FROM appointments WHERE status = 'pending'
+
+Finalize Aggregate  (cost=10908.76..10908.77 rows=1 width=8) (actual time=530.032..542.195 rows=1.00 loops=1)
+  Buffers: shared hit=21 read=8216
+  ->  Gather  (cost=10908.54..10908.75 rows=2 width=8) (actual time=530.024..542.189 rows=3.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=21 read=8216
+        ->  Partial Aggregate  (cost=9908.54..9908.55 rows=1 width=8) (actual time=524.914..524.915 rows=1.00 loops=3)
+              Buffers: shared hit=21 read=8216
+              ->  Parallel Seq Scan on appointments  (cost=0.00..9799.50 rows=43617 width=0) (actual time=3.258..522.005 rows=34943.67 loops=3)
+                    Filter: (status = 'pending'::text)
+                    Rows Removed by Filter: 65056
+                    Buffers: shared hit=21 read=8216
+Planning:
+  Buffers: shared hit=6
+Planning Time: 0.104 ms
+Execution Time: 542.233 ms
+
+================================================================================
+
+--- SELECT appointments ORDER BY created_at DESC LIMIT 21 ---
+SQL: SELECT * FROM appointments ORDER BY created_at DESC LIMIT 21
+
+Limit  (cost=13857.22..13859.67 rows=21 width=267) (actual time=141.449..142.062 rows=21.00 loops=1)
+  Buffers: shared hit=375 read=7936
+  ->  Gather Merge  (cost=13857.22..48797.17 rows=300000 width=267) (actual time=141.448..142.058 rows=21.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=375 read=7936
+        ->  Sort  (cost=12857.20..13169.70 rows=125000 width=267) (actual time=120.619..120.621 rows=17.33 loops=3)
+              Sort Key: created_at DESC
+              Sort Method: top-N heapsort  Memory: 34kB
+              Buffers: shared hit=375 read=7936
+              Worker 0:  Sort Method: top-N heapsort  Memory: 34kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 34kB
+              ->  Parallel Seq Scan on appointments  (cost=0.00..9487.00 rows=125000 width=267) (actual time=0.066..67.216 rows=100000.00 loops=3)
+                    Buffers: shared hit=301 read=7936
+Planning Time: 0.074 ms
+Execution Time: 142.128 ms
+
+================================================================================
+
+--- COUNT tire_hotel_requests WHERE status='pending' ---
+SQL: SELECT count(*) FROM tire_hotel_requests WHERE status = 'pending'
+
+Aggregate  (cost=1936.78..1936.79 rows=1 width=8) (actual time=231.269..231.270 rows=1.00 loops=1)
+  Buffers: shared read=1274
+  ->  Seq Scan on tire_hotel_requests  (cost=0.00..1899.00 rows=15110 width=0) (actual time=0.983..230.239 rows=14972.00 loops=1)
+        Filter: (status = 'pending'::text)
+        Rows Removed by Filter: 35028
+        Buffers: shared read=1274
+Planning:
+  Buffers: shared hit=5
+Planning Time: 0.058 ms
+Execution Time: 231.681 ms
+
+================================================================================
+
