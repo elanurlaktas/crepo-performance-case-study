@@ -25,6 +25,8 @@ Both runs: 300K appointments + 50K tires + 50K tire hotel requests, 2048 MB Node
 
 The unoptimized build was already failing at 2 iterations/second, so higher load levels could only be measured on the optimized build.
 
+Two things to note about this table. The 60,000 ms values are k6's request timeout rather than completed responses, so 180× is a lower bound. And the unoptimized run had `unstable_cache` bypassed while the optimized run did not — a second variable alongside the four code changes. [REPORT.md](./REPORT.md) covers both in §5.1.
+
 ### Optimized build — where it saturates
 
 | Target rate | Actual throughput | p95 | p99 | Errors |
@@ -191,3 +193,4 @@ In `admin.js`, `VUS` sets iterations per second — the scenario uses `constant-
 ## Full Analysis
 
 See [REPORT.md](./REPORT.md) for the OOM crash investigation, the catalog transfer-volume finding, per-optimization detail, and the bugs this work surfaced.
+

@@ -66,7 +66,8 @@
 | Executor | constant-arrival-rate (admin); constant-vus (catalog, booking) |
 | Rate levels | 2, 5, 10, 25, 50 iterations/second (admin.js) |
 | VU levels | 10, 50, 100 virtual users (catalog.js, booking.js) |
-| Duration per level | 2 minutes |
+| Duration per level (admin) | ~2–2.5 minutes |
+| Duration per level (catalog, booking) | ~3 minutes |
 | Scenario | admin.js (login → dashboard → lastikler → randevular); catalog.js and booking.js run separately with constant-vus |
 | Error threshold | 5% (breakpoint) |
 | Summary stats | avg, min, med, max, p(90), p(95), p(99) |

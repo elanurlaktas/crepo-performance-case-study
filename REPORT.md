@@ -8,23 +8,23 @@
 
 ## 1. How This Started
 
-The application worked. With a few dozen rows in each table, every page loaded in well under a second and nothing looked wrong.
+The application worked. With a few dozen rows in each table every page loaded well under a second, and I had no reason to think anything was wrong with it.
 
-The question was what would happen at scale — so the tables were seeded with realistic volume and the same pages were measured again. The admin panel stopped responding.
+Then I seeded the tables with realistic volume and opened the admin panel again. It stopped responding.
 
-What follows is the investigation, the fixes, and the measurements that verify them.
+What follows is what I found, what I changed, and the measurements that verify it. Some of it I got wrong on the first attempt, which is noted where it happened.
 
 ---
 
 ## 2. Baseline: Measuring Before Changing Anything
 
-### 2.1 The first measurement was wrong
+### 2.1 My first baseline was wrong
 
-The first baseline showed `/randevu` taking 5,175 ms. Repeated measurement of the same page showed ~400 ms.
+The first number I recorded for `/randevu` was 5,175 ms. I opened the same page again a minute later and got 400 ms.
 
-The difference was Neon's serverless cold start. The database sleeps when idle; the first query after wake-up pays the wake-up cost. A measurement that mixes cold and warm runs is not a measurement of anything.
+The difference was Neon's serverless cold start. The database sleeps when idle, and the first query after wake-up pays for the wake-up. My initial baseline had captured that cost and called it page performance — off by more than a factor of ten.
 
-Every subsequent figure in this report is warm: each page was loaded 4–5 times, the first result discarded, the rest averaged.
+Everything after this point is warm: each page loaded 4–5 times, first result discarded, remainder averaged. Had I not caught this, every optimization I made afterwards would have been measured against a fictional starting point.
 
 ### 2.2 The bottleneck was not SQL
 
@@ -62,13 +62,13 @@ The cause is structural. Header, footer, form, and page are separate components.
 
 ### 2.5 Building the ability to measure
 
-An early attempt to measure `/lastikler` reported zero queries. The route was served from `unstable_cache`, so the database was never touched.
+An early attempt to measure `/lastikler` reported zero queries. That made no sense until I realised the route was served from `unstable_cache` and never touched the database at all.
 
-Under load testing this would have been worse than useless: k6 would hammer a cached route, the database would see nothing, and the test would report excellent numbers about nothing.
+Under load testing this would have been actively misleading. k6 would hammer a cached route, the database would see nothing, and I would have written down excellent numbers that described nothing.
 
-A `DISABLE_CACHE` flag was added to bypass all cache layers during measurement. Query counting was implemented with `AsyncLocalStorage` to attribute queries to individual requests.
+So I added a `DISABLE_CACHE` flag to bypass all cache layers during measurement, and implemented query counting with `AsyncLocalStorage` so queries could be attributed to individual requests. Being unable to measure was itself a problem to solve, and it had to come before any optimization.
 
-Being unable to measure is itself a problem to solve, and solving it came before any optimization.
+That flag turns out to matter again in §5.1, in a way I did not anticipate at the time.
 
 ---
 
@@ -111,11 +111,11 @@ Each iteration hit three admin routes. `/admin/randevular` pulled 300K rows. `/a
 
 ### 3.3 What the two failures have in common
 
-The difference between a hard crash at 512 MB and functional death at 2048 MB is the heap size. The defect is identical: **memory consumption per request scaled with table size instead of staying constant.**
+A hard crash at 512 MB and a hung process at 2048 MB look like different problems. They are the same one: **memory consumption per request scaled with table size instead of staying constant.**
 
-More heap buys a larger table before failure, or one more concurrent user. It does not change the shape of the problem.
+Raising the heap buys a bigger table before failure, or one more concurrent user. It does not change anything structural. I could have kept raising it and kept hitting the same wall further out.
 
-A correct implementation reads a bounded number of rows per request. The table can grow without bound; the request cost does not move.
+A correct implementation reads a bounded number of rows per request. The table grows; the request cost does not.
 
 ---
 
@@ -177,7 +177,7 @@ Measured effect, `EXPLAIN (ANALYZE, BUFFERS)`, 300K rows:
 
 Disk reads matter more than wall-clock time here. Time varies with cache state and CPU; the number of pages read is a structural property of the plan. Reducing 7,936 page reads to 24 is the same improvement whether the machine is fast or slow.
 
-Note: these are cold-buffer figures from a single run. A separate warm-buffer run produced lower absolute numbers with the same directional result.
+These are cold-buffer figures from a single run — the tables had not been read recently, so most pages came from disk rather than shared cache. A second run against warm buffers produced lower absolute times in both columns while preserving the same ratio. Only the cold run is included here; it represents the worse case.
 
 A fourth index — `tires (created_at)` — was added to the application after this benchmark, to support cursor pagination on the tire list. It is not reflected in the plans above and its effect was not measured here.
 
@@ -246,6 +246,14 @@ Both runs: 2 iterations/second, `constant-arrival-rate`, 300K appointments + 50K
 | Error rate | 21.77% | 0% | — |
 | Dropped iterations | 204 | 2 | — |
 
+Two caveats on this table.
+
+The 60,000 ms figures are k6's request timeout, not a completed response. Real latency on those requests was higher by an unknown amount, so 180× is a floor rather than a measurement. The throughput and error columns are unaffected by this and are the more reliable comparison.
+
+The unoptimized run was executed with `DISABLE_CACHE=true`, the flag described in Section 2.5 that bypasses `unstable_cache`. The optimized run was not. This means the comparison contains a second variable beyond the four code changes: one build had a cache layer available and the other did not. The gap attributable purely to pagination, indexes, parallelism, and deduplication is therefore smaller than 180×, by an amount this benchmark cannot separate. The `EXPLAIN` results in Section 4.2 are unaffected — those were measured directly against the database with no application layer involved.
+
+Each configuration was run once. No variance analysis, no repeated trials.
+
 The unoptimized build failed at the lowest load level tested, so there is no unoptimized data above 2 iterations/second.
 
 ### 5.2 Optimized build under increasing load
@@ -283,8 +291,10 @@ Every page request that got past login succeeded. Only login failed.
 | CSRF token | 1,006 | 2,000 |
 | Login | 108 | 712 |
 | Dashboard | 1 | 73 |
+| Tire list | 0 | 30 |
+| Appointment list | 0 | 23 |
 
-Requests stopped getting past the authentication step at all.
+Almost nothing got past authentication. Of 3,006 CSRF attempts, two thirds failed outright; of the 820 that reached the login step, 712 failed. The handful of requests that did authenticate then failed on the pages themselves.
 
 The optimizations addressed data access. The remaining ceiling is in the authentication path, which was not optimized and was not the subject of this work. The specific cause — connection pool exhaustion, bcrypt CPU cost, or something else — was not isolated.
 
@@ -300,9 +310,9 @@ Reporting a bottleneck this way is more useful than reporting a single throughpu
 | 50 | 129 ms | 718 ms | 23.5 req/s | 0% |
 | 100 | 151 ms | 1,028 ms | 47.3 req/s | 0% |
 
-Ten times the users, ten times the throughput, flat p95. This is what horizontal headroom looks like: the application is not the constraint at this load.
+Ten times the users, ten times the throughput, flat p95. At this load the application is not the constraint.
 
-The contrast with the admin panel is the point. Same application, same database, different result — because this path has no authentication step and no large result sets.
+The contrast with the admin panel is worth noting: same application, same database, very different result. This path has no authentication step and returns small, bounded result sets.
 
 ### 5.5 Catalog browsing
 
@@ -328,13 +338,11 @@ Two further factors apply regardless: k6 and the server shared one machine and t
 
 ## 6. What This Work Surfaced
 
-Two defects were found by tooling built for this investigation rather than by reading code.
+Two defects turned up that I had not gone looking for. Both were found by tooling built for this investigation rather than by reading code, and neither produced an error message, a log line, or a complaint from anyone.
 
-**Unbounded catalog query.** Found by an end-to-end test running against the 300K-row dataset. With production-sized data (a few dozen tires) the page renders correctly and nothing looks wrong. With 50,000 rows the response exceeded a cache size limit and the page returned 500. The defect existed either way; only the larger dataset made it visible.
+**Unbounded catalog query.** An end-to-end test running against the 300K-row dataset started failing. With production-sized data — a few dozen tires — the page renders correctly and there is nothing to see. With 50,000 rows the response exceeded a cache size limit and the page returned 500. The defect was there the whole time; only the larger dataset made it visible.
 
-**Slug generation dropping Turkish characters.** Found while writing unit tests. `slugifyTire("Lassa", "Çelik", ...)` produced `lassa-elik` — the `Ç` was deleted rather than transliterated to `c`. The same pattern appeared in three separate places in the codebase. Every affected product had a malformed URL. Fixed by routing all slug generation through a single function with Turkish locale support.
-
-Neither defect produced an error, a log line, or a user complaint. Both were silent.
+**Slug generation dropping Turkish characters.** Found while writing unit tests for something else. `slugifyTire("Lassa", "Çelik", ...)` produced `lassa-elik` — the `Ç` was deleted rather than transliterated to `c`. Every product with a Turkish name had a malformed URL. Tracking it down showed the same pattern in three separate places in the codebase, so the fix was to route all slug generation through one function with Turkish locale support rather than patch each site.
 
 ---
 
@@ -354,6 +362,10 @@ Neither defect produced an error, a log line, or a user complaint. Both were sil
 
 ## 8. Limitations
 
+**One run per configuration.** Nothing here is averaged across trials. A single run can be affected by background processes, Neon's wake state, or network conditions on that particular afternoon. Repeating each configuration three to five times and reporting variance would make these numbers considerably more trustworthy. I did not do that.
+
+**The baseline had cache disabled.** As described in §5.1, the unoptimized run bypassed `unstable_cache` and the optimized run did not. I set that flag while building the measurement tooling in §2.5, to stop the cache from hiding database load, and did not think about what it meant for the A/B comparison until afterwards. The headline gap is inflated by some amount I cannot recover without re-running both builds under matched cache settings.
+
 **Load generator on the application host.** k6 consumed CPU, memory, and network capacity that would otherwise have been available to the server. Measured capacity is a floor, not a ceiling.
 
 **~70 ms database round trip.** Database in Frankfurt, test machine in Ankara. This inflates every query cost and disproportionately penalises the sequential-query baseline. A co-located database would compress the differences reported here.
@@ -364,7 +376,7 @@ Neither defect produced an error, a log line, or a user complaint. Both were sil
 
 **`Promise.all` and React `cache()` not isolated.** Both shipped alongside the other changes. Their individual contributions are reasoned about rather than measured.
 
-**Earliest crash logs lost.** Terminal output from the 1M-row OOM event was rotated away. That section is reconstructed from notes taken at the time and is labelled as such.
+**Earliest crash logs lost.** Terminal output from the 1M-row OOM event was rotated away. That section is reconstructed from notes recorded at the time and is labelled as such.
 
 **Authentication ceiling not diagnosed.** The failure was located precisely — the CSRF and login steps — but the mechanism was not isolated.
 
@@ -379,6 +391,7 @@ Neither defect produced an error, a log line, or a user complaint. Both were sil
 | `Promise.all` | ~420 ms estimated network saving per dashboard load (not isolated) |
 | React `cache()` | Duplicate queries per render eliminated (not isolated) |
 
-At 2 iterations/second on identical hardware and data, these changes moved the admin panel from 21.8% errors and a 60-second p95 to zero errors and a 334 ms p95. The public booking flow serves 100 concurrent users at 151 ms p95 with no errors.
+At 2 iterations/second the admin panel went from 21.8% errors and a p95 past k6's 60-second timeout to zero errors at 334 ms, on the same hardware and dataset. The cache caveat in §5.1 means part of that gap is not attributable to the code changes; the throughput figures — 0.83 to 9.75 req/s — are the cleaner comparison. The public booking flow serves 100 concurrent users at 151 ms p95 with no errors.
 
-The remaining ceiling — roughly 17–18 req/s — is in the authentication path, and is the next thing to measure.
+The remaining ceiling is around 17–18 req/s and it sits in the authentication path, not in anything this work touched. That is what I would measure next.
+

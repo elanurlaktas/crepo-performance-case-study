@@ -1,8 +1,7 @@
 # OOM / Crash Notes
 
 > Terminal output files were rotated and no longer contain the original crash logs.
-> The following information is reconstructed from BASELINE.md documentation
-> written at the time of the crashes.
+> The following information is reconstructed from notes recorded at the time of the crashes.
 
 ## Crash Event 1 — 1M Records, 512MB Heap
 
